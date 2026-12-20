@@ -1,22 +1,36 @@
-// Flashback PWA — UI Controller, Touch Drag-and-Drop & Offline Lifecycle
+// Flashback PWA — UI Controller, Touch Drag-and-Drop, Encrypted Ancestors Vault & Offline Lifecycle
 
 (function () {
   const Engine = window.FlashbackEngine;
   const Data = window.FlashbackData;
+  const Vault = window.FlashbackVault;
   const Icons = window.FlashbackIcons;
 
   const $ = (id) => document.getElementById(id);
 
   // DOM References
   const puzzleSubtitleEl = $("puzzle-subtitle");
+  const scorebarEl = $("scorebar");
   const progressPipsEl = $("progress-pips");
   const scoreValueEl = $("score-value");
+  const clueDockEl = $("clue-dock");
   const clueDockInnerEl = $("clue-dock-inner");
   const timelineTrackEl = $("timeline-track");
   const timelineScrollEl = $("timeline-scroll");
+  const vaultGateEl = $("vault-gate");
   const feedbackBannerEl = $("feedback-banner");
   const dragGhostEl = $("drag-ghost");
   const installBannerEl = $("install-banner");
+
+  const tabWorldEl = $("tab-section-world");
+  const tabAncestorsEl = $("tab-section-ancestors");
+
+  const vaultFormEl = $("vault-unlock-form");
+  const vaultPassInputEl = $("vault-passphrase");
+  const vaultTogglePassBtn = $("btn-toggle-pass");
+  const vaultRememberBtn = $("toggle-vault-remember");
+  const vaultErrorEl = $("vault-error");
+  const vaultUnlockBtn = $("btn-vault-unlock");
 
   const modalBackdropEl = $("modal-backdrop");
   const modalResultsEl = $("modal-results");
@@ -26,6 +40,9 @@
 
   // App State
   let store = Engine.loadStore();
+  let activeSection = "world"; // "world" | "ancestors"
+  let lastWorldPuzzle = null;
+  let lastAncestryPuzzle = null;
   let session = null;
   let stagedSlot = null;
   let expandedCardIds = new Set();
@@ -33,6 +50,7 @@
   let feedbackTimer = null;
   let editionsTab = "editions";
   let activeModal = null;
+  let vaultRemember = true;
 
   // Drag State
   let dragState = null;
@@ -61,37 +79,156 @@
     applyTheme(store.theme);
   }
 
+  // === Event Lookup Across World + Unlocked Vault ===
+  function lookupEventById(id, section) {
+    if (section === "ancestors") {
+      const v = Vault.getVault();
+      if (v && v.eventsById[id]) return v.eventsById[id];
+    }
+    if (Data.EVENTS_BY_ID[id]) return Data.EVENTS_BY_ID[id];
+    const v = Vault.getVault();
+    return v && v.eventsById[id] ? v.eventsById[id] : null;
+  }
+
+  // === Section Switching & Vault Gate ===
+  function updateSectionTabsUI() {
+    const unlocked = Vault.isUnlocked();
+    tabWorldEl.classList.toggle("active", activeSection === "world");
+    tabWorldEl.setAttribute("aria-selected", activeSection === "world" ? "true" : "false");
+
+    tabAncestorsEl.classList.toggle("active", activeSection === "ancestors");
+    tabAncestorsEl.setAttribute("aria-selected", activeSection === "ancestors" ? "true" : "false");
+    tabAncestorsEl.classList.toggle("is-unlocked", unlocked);
+  }
+
+  function showVaultGate() {
+    scorebarEl.classList.add("hidden");
+    clueDockEl.classList.add("hidden");
+    timelineScrollEl.classList.add("hidden");
+    vaultGateEl.classList.remove("hidden");
+    puzzleSubtitleEl.textContent = "Private Family Vault";
+    vaultErrorEl.classList.add("hidden");
+    updateSectionTabsUI();
+  }
+
+  function showGameWorkspace() {
+    vaultGateEl.classList.add("hidden");
+    scorebarEl.classList.remove("hidden");
+    clueDockEl.classList.remove("hidden");
+    timelineScrollEl.classList.remove("hidden");
+    updateSectionTabsUI();
+  }
+
+  function switchSection(section) {
+    if (section === activeSection && !(section === "ancestors" && !Vault.isUnlocked())) {
+      return;
+    }
+    activeSection = section;
+    closeModals();
+
+    if (section === "ancestors") {
+      if (!Vault.isUnlocked()) {
+        showVaultGate();
+        return;
+      }
+      const vault = Vault.getVault();
+      showGameWorkspace();
+      const target =
+        lastAncestryPuzzle || Engine.createAncestryEditionPuzzle(vault, vault.editions[0].id);
+      loadPuzzle(target);
+      return;
+    }
+
+    showGameWorkspace();
+    const target = lastWorldPuzzle || Engine.createDailyPuzzle(Engine.getLocalDateKey());
+    loadPuzzle(target);
+  }
+
+  tabWorldEl.addEventListener("click", () => switchSection("world"));
+  tabAncestorsEl.addEventListener("click", () => switchSection("ancestors"));
+
+  // Vault Unlock Form Handlers
+  vaultTogglePassBtn.addEventListener("click", () => {
+    const showing = vaultPassInputEl.type === "text";
+    vaultPassInputEl.type = showing ? "password" : "text";
+    vaultTogglePassBtn.textContent = showing ? "Show" : "Hide";
+  });
+
+  vaultRememberBtn.addEventListener("click", () => {
+    vaultRemember = !vaultRemember;
+    vaultRememberBtn.setAttribute("aria-checked", vaultRemember ? "true" : "false");
+  });
+
+  vaultFormEl.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    vaultErrorEl.classList.add("hidden");
+    const pass = vaultPassInputEl.value;
+    vaultUnlockBtn.disabled = true;
+    vaultUnlockBtn.textContent = "Decrypting…";
+
+    try {
+      const vault = await Vault.unlockWithPassphrase(pass, vaultRemember);
+      vaultPassInputEl.value = "";
+      vaultPassInputEl.type = "password";
+      vaultTogglePassBtn.textContent = "Show";
+      showGameWorkspace();
+      const starter =
+        lastAncestryPuzzle || Engine.createAncestryEditionPuzzle(vault, vault.editions[0].id);
+      loadPuzzle(starter);
+    } catch (err) {
+      vaultErrorEl.textContent = err && err.message ? err.message : "Could not unlock vault.";
+      vaultErrorEl.classList.remove("hidden");
+    } finally {
+      vaultUnlockBtn.disabled = false;
+      vaultUnlockBtn.textContent = "Unlock Ancestors";
+    }
+  });
+
+  function lockAncestorsVault() {
+    Vault.lockVault();
+    lastAncestryPuzzle = null;
+    closeModals();
+    if (activeSection === "ancestors") {
+      showVaultGate();
+    } else {
+      updateSectionTabsUI();
+    }
+  }
+
   // === Session Initialization & Restore ===
   function createSessionFromPuzzle(puzzle, forceFresh = false) {
+    const section = puzzle.section || "world";
     const completed = !forceFresh ? store.completed[puzzle.key] : null;
     const saved = !forceFresh ? store.inProgress[puzzle.key] : null;
 
     if (completed) {
       const timeline = completed.timeline
         .map((t) => ({
-          event: Data.EVENTS_BY_ID[t.id],
+          event: lookupEventById(t.id, section),
           status: t.status,
           points: t.points,
           order: t.order
         }))
         .filter((t) => Boolean(t.event));
 
-      return {
-        ...puzzle,
-        timeline,
-        currentIndex: puzzle.cards.length,
-        score: completed.score,
-        results: completed.results || [],
-        startedAt: Date.now() - (completed.durationMs || 0),
-        durationMs: completed.durationMs || 0,
-        finished: true
-      };
+      if (timeline.length >= 1) {
+        return {
+          ...puzzle,
+          timeline,
+          currentIndex: puzzle.cards.length,
+          score: completed.score,
+          results: completed.results || [],
+          startedAt: Date.now() - (completed.durationMs || 0),
+          durationMs: completed.durationMs || 0,
+          finished: true
+        };
+      }
     }
 
     if (saved && Array.isArray(saved.timelineIds) && saved.currentIndex < puzzle.cards.length) {
       const timeline = saved.timelineIds
         .map((t) => ({
-          event: Data.EVENTS_BY_ID[t.id],
+          event: lookupEventById(t.id, section),
           status: t.status,
           points: t.points,
           order: t.order
@@ -149,13 +286,17 @@
   }
 
   function loadPuzzle(puzzle, forceFresh = false) {
+    activeSection = puzzle.section || "world";
+    if (activeSection === "ancestors") {
+      lastAncestryPuzzle = puzzle;
+    } else {
+      lastWorldPuzzle = puzzle;
+    }
+    showGameWorkspace();
     session = createSessionFromPuzzle(puzzle, forceFresh);
     stagedSlot = null;
     lastPlacedId = null;
     expandedCardIds = new Set();
-    if (session.finished) {
-      // Keep notes collapsed by default on completed timeline so full sequence scans easily
-    }
     renderAll();
     timelineScrollEl.scrollTo({ top: 0, behavior: "auto" });
   }
@@ -187,7 +328,6 @@
     if (!currentCard()) return;
     stagedSlot = slotIndex;
     renderAll();
-    // Ensure staged card is visible comfortably
     const stagedEl = timelineTrackEl.querySelector(".staged-card");
     if (stagedEl) {
       stagedEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -284,10 +424,13 @@
   }
 
   function renderHeader() {
-    puzzleSubtitleEl.textContent =
-      session.mode === "daily"
-        ? `Daily · ${session.subtitle}`
-        : `${session.title}`;
+    if (session.section === "ancestors") {
+      puzzleSubtitleEl.textContent =
+        session.mode === "daily" ? `Ancestors · ${session.subtitle}` : `${session.title}`;
+    } else {
+      puzzleSubtitleEl.textContent =
+        session.mode === "daily" ? `Daily · ${session.subtitle}` : `${session.title}`;
+    }
 
     scoreValueEl.textContent = String(session.score);
 
@@ -649,6 +792,7 @@
     const rating = Engine.getRating(session.score);
     const correctCount = session.results.filter((r) => r.correct).length;
     const durationStr = Engine.formatDuration(session.durationMs || 0);
+    const isAncestors = session.section === "ancestors";
 
     const tilesHtml = session.results
       .map(
@@ -680,7 +824,7 @@
           <button type="button" class="btn btn-secondary" id="btn-play-shuffle">Quick Shuffle</button>
         </div>
         <button type="button" class="btn btn-secondary btn-full" id="btn-browse-editions">
-          Browse Curated Editions
+          ${isAncestors ? "Browse Ancestor Editions" : "Browse Curated Editions"}
         </button>
       </div>
     `;
@@ -712,7 +856,11 @@
     $("btn-review-timeline").addEventListener("click", closeModals);
     $("btn-play-shuffle").addEventListener("click", () => {
       closeModals();
-      loadPuzzle(Engine.createShufflePuzzle(store.recentEventIds), true);
+      if (isAncestors && Vault.isUnlocked()) {
+        loadPuzzle(Engine.createAncestryShufflePuzzle(Vault.getVault(), store.recentEventIds), true);
+      } else {
+        loadPuzzle(Engine.createShufflePuzzle(store.recentEventIds), true);
+      }
     });
     $("btn-browse-editions").addEventListener("click", () => openEditionsModal("editions"));
 
@@ -721,15 +869,131 @@
 
   // === Editions & Daily Archive Modal ===
   function openEditionsModal(tab = editionsTab) {
+    if (activeSection === "ancestors" && !Vault.isUnlocked()) {
+      showVaultGate();
+      return;
+    }
+
     editionsTab = tab;
+    const isAncestors = activeSection === "ancestors";
+    $("editions-heading").textContent = isAncestors ? "Ancestors Editions" : "Editions & Archive";
+
     document.querySelectorAll("#editions-tabs .modal-tab").forEach((btn) => {
       const isSelected = btn.dataset.tab === editionsTab;
       btn.classList.toggle("active", isSelected);
       btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+      if (btn.dataset.tab === "editions") {
+        btn.textContent = isAncestors ? "Family Editions" : "Curated Editions";
+      } else {
+        btn.textContent = isAncestors ? "Ancestors Daily" : "Daily Archive";
+      }
     });
 
     const body = $("editions-body");
 
+    if (isAncestors) {
+      const vault = Vault.getVault();
+      if (editionsTab === "editions") {
+        const itemsHtml = vault.editions
+          .map((ed) => {
+            const key = `anc-edition:${ed.id}`;
+            const done = store.completed[key];
+            const isCurrent = session && session.key === key;
+            return `
+              <button type="button" class="edition-item ${isCurrent ? "is-current" : ""}" data-anc-edition="${escapeHtml(ed.id)}">
+                <div>
+                  <div class="edition-tag">${escapeHtml(ed.tag)}</div>
+                  <div class="edition-title">${escapeHtml(ed.title)}</div>
+                  <div class="edition-sub">${escapeHtml(ed.subtitle)}</div>
+                </div>
+                <div class="edition-status">
+                  ${
+                    done
+                      ? `<span class="edition-score-pill">${done.score}/28</span>`
+                      : `<span class="edition-play-pill">${isCurrent ? "Playing" : "Play"}</span>`
+                  }
+                </div>
+              </button>
+            `;
+          })
+          .join("");
+
+        body.innerHTML = `
+          <div class="shuffle-banner">
+            <div>
+              <h3>Ancestors Shuffle</h3>
+              <p>Fresh 8-card family quiz from ${vault.events.length} verified ancestor milestones.</p>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-modal-anc-shuffle">Shuffle</button>
+          </div>
+          <div class="edition-list">${itemsHtml}</div>
+          <div class="vault-lock-footer">
+            <span>Unlocked locally on this device</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-modal-lock-vault">Lock Vault</button>
+          </div>
+        `;
+
+        $("btn-modal-anc-shuffle").addEventListener("click", () => {
+          closeModals();
+          loadPuzzle(Engine.createAncestryShufflePuzzle(vault, store.recentEventIds), true);
+        });
+        $("btn-modal-lock-vault").addEventListener("click", lockAncestorsVault);
+
+        body.querySelectorAll("[data-anc-edition]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.dataset.ancEdition;
+            closeModals();
+            loadPuzzle(Engine.createAncestryEditionPuzzle(vault, id));
+          });
+        });
+      } else {
+        const todayKey = Engine.getLocalDateKey();
+        const days = [];
+        for (let offset = 0; offset < 14; offset++) {
+          days.push(Engine.shiftDateKey(todayKey, -offset));
+        }
+
+        const itemsHtml = days
+          .map((dateKey, idx) => {
+            const key = `anc-daily:${dateKey}`;
+            const done = store.completed[key];
+            const inProg = store.inProgress[key];
+            const isCurrent = session && session.key === key;
+            const label = idx === 0 ? "Today's Family Daily" : idx === 1 ? "Yesterday" : "Ancestors Archive";
+            return `
+              <button type="button" class="edition-item ${isCurrent ? "is-current" : ""}" data-anc-daily="${dateKey}">
+                <div>
+                  <div class="edition-tag">${label}</div>
+                  <div class="edition-title">${escapeHtml(Engine.formatDateDisplay(dateKey))}</div>
+                  <div class="edition-sub">${done ? `${done.correctCount}/8 correct` : inProg ? `In progress (${inProg.currentIndex}/8)` : "8 ancestral life events"}</div>
+                </div>
+                <div class="edition-status">
+                  ${
+                    done
+                      ? `<span class="edition-score-pill">${done.score}/28</span>`
+                      : `<span class="edition-play-pill">${isCurrent ? "Playing" : "Play"}</span>`
+                  }
+                </div>
+              </button>
+            `;
+          })
+          .join("");
+
+        body.innerHTML = `<div class="edition-list">${itemsHtml}</div>`;
+        body.querySelectorAll("[data-anc-daily]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const dateKey = btn.dataset.ancDaily;
+            closeModals();
+            loadPuzzle(Engine.createAncestryDailyPuzzle(vault, dateKey));
+          });
+        });
+      }
+
+      openModal(modalEditionsEl);
+      return;
+    }
+
+    // World History Editions & Daily Archive
     if (editionsTab === "editions") {
       const itemsHtml = Data.EDITIONS.map((ed) => {
         const key = `edition:${ed.id}`;
@@ -862,6 +1126,10 @@
         ? `<button type="button" class="btn btn-secondary btn-full" id="btn-replay-current" style="margin-top: 12px;">Replay Current Puzzle</button>`
         : "";
 
+    const lockVaultHtml = Vault.isUnlocked()
+      ? `<button type="button" class="btn btn-secondary btn-full" id="btn-stats-lock-vault" style="margin-top: 10px;">Lock Ancestors Vault on This Device</button>`
+      : "";
+
     $("stats-body").innerHTML = `
       <div class="stats-grid">
         <div class="stat-box">
@@ -890,6 +1158,7 @@
         <button type="button" class="toggle-switch" id="toggle-auto-note" role="switch" aria-checked="${store.settings.autoExpandNote ? "true" : "false"}" aria-label="Auto-open historical note"></button>
       </div>
       ${replayBtnHtml}
+      ${lockVaultHtml}
     `;
 
     $("toggle-auto-note").addEventListener("click", (e) => {
@@ -902,6 +1171,17 @@
     if (replayBtn) {
       replayBtn.addEventListener("click", () => {
         closeModals();
+        if (session.section === "ancestors" && Vault.isUnlocked()) {
+          const v = Vault.getVault();
+          if (session.mode === "daily") {
+            loadPuzzle(Engine.createAncestryDailyPuzzle(v, session.dateKey), true);
+          } else if (session.mode === "edition") {
+            loadPuzzle(Engine.createAncestryEditionPuzzle(v, session.editionId), true);
+          } else {
+            loadPuzzle(Engine.createAncestryShufflePuzzle(v, store.recentEventIds), true);
+          }
+          return;
+        }
         if (session.mode === "daily") {
           loadPuzzle(Engine.createDailyPuzzle(session.dateKey), true);
         } else if (session.mode === "edition") {
@@ -910,6 +1190,11 @@
           loadPuzzle(Engine.createShufflePuzzle(store.recentEventIds), true);
         }
       });
+    }
+
+    const statsLockBtn = $("btn-stats-lock-vault");
+    if (statsLockBtn) {
+      statsLockBtn.addEventListener("click", lockAncestorsVault);
     }
 
     openModal(modalStatsEl);
@@ -949,6 +1234,7 @@
 
   // === Boot ===
   applyTheme(store.theme);
+  updateSectionTabsUI();
   maybeShowInstallBanner();
   const todayPuzzle = Engine.createDailyPuzzle(Engine.getLocalDateKey());
   loadPuzzle(todayPuzzle);

@@ -1,6 +1,6 @@
 // Flashback PWA — Offline-First Service Worker
 
-const CACHE_NAME = "flashback-cache-v1";
+const CACHE_NAME = "flashback-cache-v2";
 
 const PRECACHE_ASSETS = [
   "./",
@@ -8,6 +8,8 @@ const PRECACHE_ASSETS = [
   "./styles.css",
   "./illustrations.js",
   "./events.js",
+  "./vault.js",
+  "./ancestry-vault.json",
   "./game.js",
   "./app.js",
   "./manifest.webmanifest",

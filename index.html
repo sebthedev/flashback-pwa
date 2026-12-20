@@ -85,8 +85,22 @@
         </div>
       </div>
 
+      <!-- Section Switcher: World History vs Private Ancestors Vault -->
+      <div class="section-bar" role="tablist" aria-label="Quiz section">
+        <button type="button" class="section-btn active" role="tab" aria-selected="true" id="tab-section-world" data-section="world">
+          World History
+        </button>
+        <button type="button" class="section-btn" role="tab" aria-selected="false" id="tab-section-ancestors" data-section="ancestors">
+          <svg class="lock-icon" id="ancestors-lock-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="11" width="16" height="10" rx="2"/>
+            <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+          </svg>
+          <span>Ancestors</span>
+        </button>
+      </div>
+
       <!-- Score & 8-Card Progress Strip -->
-      <div class="scorebar" aria-label="Puzzle progress">
+      <div class="scorebar" id="scorebar" aria-label="Puzzle progress">
         <div class="progress-pips" id="progress-pips" role="list"></div>
         <div class="score-readout">
           <span class="score-num" id="score-value">0</span>
@@ -102,6 +116,55 @@
 
     <!-- Feedback Toast (floats softly beneath dock on placement) -->
     <div class="feedback-banner hidden" id="feedback-banner" role="status" aria-live="polite"></div>
+
+    <!-- Private Ancestors Vault Unlock Gate (shown only when Ancestors section is locked) -->
+    <main class="vault-gate hidden" id="vault-gate" aria-label="Unlock Ancestors Vault">
+      <div class="vault-card">
+        <div class="vault-badge">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="11" width="16" height="10" rx="2"/>
+            <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+          </svg>
+        </div>
+        <h2 class="vault-title">Ancestors Vault</h2>
+        <p class="vault-desc">
+          Your family history timeline is encrypted with AES-256-GCM. Enter your passphrase to unlock it privately on this device.
+        </p>
+
+        <form id="vault-unlock-form" class="vault-form" novalidate>
+          <label for="vault-passphrase" class="vault-label">Vault Passphrase</label>
+          <div class="vault-input-wrap">
+            <input
+              id="vault-passphrase"
+              type="password"
+              class="vault-input"
+              placeholder="Enter passphrase"
+              autocomplete="off"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
+              required
+            >
+            <button type="button" class="vault-eye-btn" id="btn-toggle-pass" aria-label="Show passphrase">Show</button>
+          </div>
+
+          <div class="vault-remember-row">
+            <span>Keep unlocked on this device</span>
+            <button type="button" class="toggle-switch" id="toggle-vault-remember" role="switch" aria-checked="true" aria-label="Keep unlocked on this device"></button>
+          </div>
+
+          <p class="vault-error hidden" id="vault-error" role="alert"></p>
+
+          <button type="submit" class="btn btn-primary btn-full" id="btn-vault-unlock">
+            Unlock Ancestors
+          </button>
+        </form>
+
+        <p class="vault-footnote">
+          Decryption happens locally in Safari via Web Crypto. No passphrase or family data leaves your device.
+        </p>
+      </div>
+    </main>
 
     <!-- Main Scrollable Timeline -->
     <main class="timeline-scroll" id="timeline-scroll" aria-label="Historical timeline">
@@ -194,6 +257,7 @@
 
   <script src="./illustrations.js"></script>
   <script src="./events.js"></script>
+  <script src="./vault.js"></script>
   <script src="./game.js"></script>
   <script src="./app.js"></script>
 </body>

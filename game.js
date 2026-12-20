@@ -169,11 +169,104 @@
     return { anchor, cards: orderedCards };
   }
 
+  function buildBalancedAncestryPuzzle(events, seedStr, excludeIds = new Set()) {
+    const rng = createRng(seedStr);
+    const eligible = events.filter((e) => !excludeIds.has(e.id));
+    const pool = eligible.length >= 20 ? eligible : events;
+
+    // Group into historical ancestor eras (1670s-2020s)
+    const buckets = [
+      pool.filter((e) => e.year < 1800),
+      pool.filter((e) => e.year >= 1800 && e.year < 1850),
+      pool.filter((e) => e.year >= 1850 && e.year < 1885),
+      pool.filter((e) => e.year >= 1885 && e.year < 1915),
+      pool.filter((e) => e.year >= 1915 && e.year < 1945),
+      pool.filter((e) => e.year >= 1945 && e.year < 1975),
+      pool.filter((e) => e.year >= 1975)
+    ].map((b) => shuffleWithRng(b, rng));
+
+    const picked = [];
+    const usedYears = new Set();
+
+    function tryPick(ev) {
+      if (!ev || usedYears.has(ev.year)) return false;
+      usedYears.add(ev.year);
+      picked.push(ev);
+      return true;
+    }
+
+    for (const bucket of buckets) {
+      for (const ev of bucket) {
+        if (tryPick(ev)) break;
+      }
+    }
+
+    const rest = shuffleWithRng(pool, rng);
+    for (const ev of rest) {
+      if (picked.length >= 9) break;
+      tryPick(ev);
+    }
+
+    const sorted = picked.slice().sort((a, b) => a.year - b.year);
+    const anchorIndex = 3 + Math.floor(rng() * 3);
+    const anchor = sorted[anchorIndex];
+    const clueCards = sorted.filter((e) => e.id !== anchor.id);
+    const orderedCards = orderCardsByDifficulty(anchor, clueCards, rng);
+    return { anchor, cards: orderedCards };
+  }
+
+  function createAncestryDailyPuzzle(vault, dateKey) {
+    const { anchor, cards } = buildBalancedAncestryPuzzle(vault.events, `ancestry-daily-v1:${dateKey}`);
+    return {
+      key: `anc-daily:${dateKey}`,
+      section: "ancestors",
+      mode: "daily",
+      dateKey,
+      title: "Ancestors Daily",
+      subtitle: formatDateDisplay(dateKey),
+      anchor,
+      cards
+    };
+  }
+
+  function createAncestryEditionPuzzle(vault, editionId) {
+    const ed = vault.editions.find((e) => e.id === editionId) || vault.editions[0];
+    const anchor = vault.eventsById[ed.anchorId];
+    const rawCards = ed.eventIds.map((id) => vault.eventsById[id]).filter(Boolean);
+    const rng = createRng(`anc-edition-order-v1:${ed.id}`);
+    const cards = orderCardsByDifficulty(anchor, rawCards, rng);
+    return {
+      key: `anc-edition:${ed.id}`,
+      section: "ancestors",
+      mode: "edition",
+      editionId: ed.id,
+      title: ed.title,
+      subtitle: ed.tag,
+      anchor,
+      cards
+    };
+  }
+
+  function createAncestryShufflePuzzle(vault, recentIds = []) {
+    const seed = `anc-shuffle:${Date.now()}:${Math.random()}`;
+    const { anchor, cards } = buildBalancedAncestryPuzzle(vault.events, seed, new Set(recentIds));
+    return {
+      key: `anc-shuffle:${Date.now()}`,
+      section: "ancestors",
+      mode: "shuffle",
+      title: "Ancestors Shuffle",
+      subtitle: "Fresh Family Deck",
+      anchor,
+      cards
+    };
+  }
+
   function createDailyPuzzle(dateKey) {
     const { EVENTS } = global.FlashbackData;
     const { anchor, cards } = buildBalancedPuzzle(EVENTS, `daily-v1:${dateKey}`);
     return {
       key: `daily:${dateKey}`,
+      section: "world",
       mode: "daily",
       dateKey,
       title: `Daily Flashback`,
@@ -192,6 +285,7 @@
     const cards = orderCardsByDifficulty(anchor, rawCards, rng);
     return {
       key: `edition:${ed.id}`,
+      section: "world",
       mode: "edition",
       editionId: ed.id,
       title: ed.title,
@@ -207,6 +301,7 @@
     const { anchor, cards } = buildBalancedPuzzle(EVENTS, seed, new Set(recentIds));
     return {
       key: `shuffle:${Date.now()}`,
+      section: "world",
       mode: "shuffle",
       title: "Quick Shuffle",
       subtitle: "Fresh Random Deck",
@@ -242,17 +337,21 @@
   function buildShareText(session, url) {
     const squares = session.results.map((r) => (r.correct ? "🟩" : "🟥")).join("");
     const correctCount = session.results.filter((r) => r.correct).length;
-    const label =
-      session.mode === "daily"
-        ? `Flashback · ${formatDateDisplay(session.dateKey)}`
-        : `Flashback · ${session.title}`;
+    const isAncestors = session.section === "ancestors";
+    const label = isAncestors
+      ? (session.mode === "daily"
+          ? `Flashback · Family History (${formatDateDisplay(session.dateKey)})`
+          : `Flashback · Family History Edition`)
+      : (session.mode === "daily"
+          ? `Flashback · ${formatDateDisplay(session.dateKey)}`
+          : `Flashback · ${session.title}`);
     const rating = session.score === MAX_SCORE ? " (Perfect!)" : "";
     const lines = [
       label,
       `${session.score}/${MAX_SCORE} pts · ${correctCount}/${session.results.length} correct${rating}`,
       squares
     ];
-    if (url) lines.push(url);
+    if (url && !isAncestors) lines.push(url);
     return lines.join("\n");
   }
 
@@ -373,8 +472,8 @@
       else if (session.score >= 10) s.distribution.fair += 1;
       else s.distribution.low += 1;
 
-      // Update daily streak if playing today's daily
-      if (session.mode === "daily" && session.dateKey === getLocalDateKey()) {
+      // Update daily streak if playing today's world daily
+      if (session.section !== "ancestors" && session.mode === "daily" && session.dateKey === getLocalDateKey()) {
         const yesterday = shiftDateKey(session.dateKey, -1);
         if (s.lastDailyDate === yesterday) {
           s.currentDailyStreak += 1;
@@ -402,6 +501,9 @@
     createDailyPuzzle,
     createEditionPuzzle,
     createShufflePuzzle,
+    createAncestryDailyPuzzle,
+    createAncestryEditionPuzzle,
+    createAncestryShufflePuzzle,
     findCorrectSlot,
     isSlotCorrect,
     getRating,
