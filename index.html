@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#FAF8F4" id="meta-theme-color">
+  <meta name="description" content="Flashback: place eight historical events in chronological order. Daily puzzles, curated themed editions, and offline iPhone play.">
+
+  <!-- iOS Standalone PWA Meta -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" id="meta-status-bar">
+  <meta name="apple-mobile-web-app-title" content="Flashback">
+  <meta name="format-detection" content="telephone=no">
+
+  <title>Flashback — History Timeline Quiz</title>
+
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+
+  <!-- Prevent theme flash before app.js runs -->
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem("flashback.pwa.v1");
+        var theme = "system";
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && (parsed.theme === "dark" || parsed.theme === "light" || parsed.theme === "system")) {
+            theme = parsed.theme;
+          }
+        }
+        var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var resolved = theme === "system" ? (prefersDark ? "dark" : "light") : theme;
+        document.documentElement.setAttribute("data-theme", resolved);
+        var meta = document.getElementById("meta-theme-color");
+        if (meta) meta.setAttribute("content", resolved === "dark" ? "#121211" : "#FAF8F4");
+        var sb = document.getElementById("meta-status-bar");
+        if (sb) sb.setAttribute("content", resolved === "dark" ? "black-translucent" : "default");
+      } catch (_) {}
+    })();
+  </script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Editorial Masthead -->
+    <header class="topbar" role="banner">
+      <div class="topbar-inner">
+        <button type="button" class="nav-pill" id="btn-editions" aria-label="Open editions and daily archive">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2"/>
+            <path d="M16 2v4M8 2v4M3 10h18"/>
+          </svg>
+          <span>Editions</span>
+        </button>
+
+        <div class="masthead">
+          <h1 class="masthead-title">Flashback</h1>
+          <p class="masthead-sub" id="puzzle-subtitle">Daily · Loading…</p>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="icon-btn" id="btn-stats" aria-label="Statistics">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 20V10M12 20V4M6 20v-6"/>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="btn-help" aria-label="How to play">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/>
+              <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="btn-theme" aria-label="Toggle color theme">
+            <svg class="icon-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Score & 8-Card Progress Strip -->
+      <div class="scorebar" aria-label="Puzzle progress">
+        <div class="progress-pips" id="progress-pips" role="list"></div>
+        <div class="score-readout">
+          <span class="score-num" id="score-value">0</span>
+          <span class="score-max">/ 28 pts</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Active Clue Card Dock (sticky below header during play) -->
+    <section class="clue-dock" id="clue-dock" aria-label="Current event to place">
+      <div class="clue-dock-inner" id="clue-dock-inner"></div>
+    </section>
+
+    <!-- Feedback Toast (floats softly beneath dock on placement) -->
+    <div class="feedback-banner hidden" id="feedback-banner" role="status" aria-live="polite"></div>
+
+    <!-- Main Scrollable Timeline -->
+    <main class="timeline-scroll" id="timeline-scroll" aria-label="Historical timeline">
+      <div class="timeline-container">
+        <div class="timeline-endpoint timeline-endpoint--top">Earlier in History</div>
+        <div class="timeline-track" id="timeline-track"></div>
+        <div class="timeline-endpoint timeline-endpoint--bottom">Closer to Present</div>
+      </div>
+    </main>
+
+    <!-- iOS Install Helper Banner (only shown in iOS Safari when not installed) -->
+    <aside class="install-banner hidden" id="install-banner" aria-label="Add to Home Screen">
+      <div class="install-banner-text">
+        <strong>Install on iPhone:</strong> Tap
+        <svg class="inline-share-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+          <polyline points="16 6 12 2 8 6"/>
+          <line x1="12" y1="2" x2="12" y2="15"/>
+        </svg>
+        then <strong>Add to Home Screen</strong> for full-screen offline play.
+      </div>
+      <button type="button" class="install-dismiss" id="btn-dismiss-install" aria-label="Dismiss install hint">&times;</button>
+    </aside>
+  </div>
+
+  <!-- Floating Drag Ghost Layer -->
+  <div id="drag-ghost" class="drag-ghost hidden" aria-hidden="true"></div>
+
+  <!-- Modal Backdrop -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="presentation"></div>
+
+  <!-- Results & Share Modal -->
+  <section id="modal-results" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="results-heading">
+    <div class="modal-header">
+      <h2 id="results-heading" class="modal-title">Puzzle Complete</h2>
+      <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="results-body"></div>
+  </section>
+
+  <!-- Editions & Daily Archive Modal -->
+  <section id="modal-editions" class="modal modal--tall hidden" role="dialog" aria-modal="true" aria-labelledby="editions-heading">
+    <div class="modal-header">
+      <h2 id="editions-heading" class="modal-title">Editions &amp; Archive</h2>
+      <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-tabs" role="tablist" id="editions-tabs">
+      <button type="button" class="modal-tab active" role="tab" aria-selected="true" data-tab="editions">Curated Editions</button>
+      <button type="button" class="modal-tab" role="tab" aria-selected="false" data-tab="daily">Daily Archive</button>
+    </div>
+    <div class="modal-body" id="editions-body"></div>
+  </section>
+
+  <!-- Stats Modal -->
+  <section id="modal-stats" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="stats-heading">
+    <div class="modal-header">
+      <h2 id="stats-heading" class="modal-title">Your Statistics</h2>
+      <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body" id="stats-body"></div>
+  </section>
+
+  <!-- How to Play Modal -->
+  <section id="modal-help" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="help-heading">
+    <div class="modal-header">
+      <h2 id="help-heading" class="modal-title">How to Play</h2>
+      <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p class="help-lead">Build a chronological timeline by placing <strong>8 historical events</strong> in order around a starting anchor card.</p>
+      <ol class="help-steps">
+        <li><strong>Read the active card</strong> pinned at the top of the screen. No dates are shown until placed.</li>
+        <li><strong>Tap any dashed slot</strong> on the timeline, or <strong>drag the card</strong> down, to preview where it belongs.</li>
+        <li><strong>Tap “Place Card”</strong> to lock in your choice. Correct placements turn green and score escalating points.</li>
+        <li><strong>Misses auto-correct:</strong> Wrong guesses slide cleanly into their true historical slot (0 pts) so the timeline stays accurate for remaining cards.</li>
+      </ol>
+      <div class="help-scoring">
+        <div class="help-scoring-title">Scoring Scale (28 pts max)</div>
+        <div class="help-scoring-row">
+          <span>Cards 1–2: <strong>2 pts</strong></span>
+          <span>Cards 3–4: <strong>3 pts</strong></span>
+          <span>Cards 5–6: <strong>4 pts</strong></span>
+          <span>Cards 7–8: <strong>5 pts</strong></span>
+        </div>
+      </div>
+      <p class="help-footnote">Tap any placed card at any time to read its historical context note. Works 100% offline once installed on your iPhone.</p>
+      <button type="button" class="btn btn-primary btn-full" data-close-modal>Got It, Let’s Play</button>
+    </div>
+  </section>
+
+  <script src="./illustrations.js"></script>
+  <script src="./events.js"></script>
+  <script src="./game.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

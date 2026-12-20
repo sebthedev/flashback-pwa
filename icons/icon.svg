@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1C1B18"/>
+      <stop offset="100%" stop-color="#10100E"/>
+    </linearGradient>
+  </defs>
+  <!-- Rich editorial ink background -->
+  <rect width="512" height="512" fill="url(#bgGrad)"/>
+
+  <!-- Subtle editorial double frame -->
+  <rect x="34" y="34" width="444" height="444" rx="44" fill="none" stroke="#FAF8F4" stroke-opacity="0.16" stroke-width="3"/>
+
+  <!-- Vertical timeline rail on right side -->
+  <line x1="364" y1="112" x2="364" y2="400" stroke="#FAF8F4" stroke-opacity="0.32" stroke-width="8" stroke-linecap="round"/>
+
+  <!-- Top timeline node (Emerald - Correct) -->
+  <circle cx="364" cy="148" r="24" fill="#3C9A5E"/>
+  <path d="M353 148l7.5 7.5L376 140" fill="none" stroke="#FAF8F4" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Middle timeline node (Warm Ochre - Anchor) -->
+  <circle cx="364" cy="256" r="24" fill="#E0A538"/>
+  <circle cx="364" cy="256" r="9" fill="#151513"/>
+
+  <!-- Bottom timeline node (Cream - Future card) -->
+  <circle cx="364" cy="364" r="20" fill="#151513" stroke="#FAF8F4" stroke-width="6"/>
+
+  <!-- Bold Editorial Serif 'F' monogram crafted with crisp paths -->
+  <g fill="#FAF8F4">
+    <!-- Top serif bar -->
+    <rect x="108" y="114" width="184" height="32" rx="3"/>
+    <!-- Vertical stem -->
+    <rect x="132" y="114" width="48" height="284" rx="3"/>
+    <!-- Top right hanging finial -->
+    <path d="M266 114h26v64h-22c-2-22-12-32-30-32h-60v-32h86Z"/>
+    <!-- Middle crossbar + small serif -->
+    <rect x="172" y="236" width="90" height="28" rx="3"/>
+    <path d="M244 218h20v64h-20v-64Z"/>
+    <!-- Bottom foot serif -->
+    <rect x="106" y="370" width="102" height="28" rx="3"/>
+  </g>
+</svg>
